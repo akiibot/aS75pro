@@ -2,6 +2,12 @@
 
 A fast, dark configurator for the **AULA S75 Pro** keyboard that runs in your browser and installs like an app. An unofficial alternative to the official software, with no account and no driver.
 
+## Use it online
+
+**https://akiibot.github.io/aS75pro/**
+
+Open it in Chrome or Edge, close AULA's software, and click **Connect keyboard**. Nothing to build. To keep it as an app, click **Install app**. Your setup is saved in your own browser.
+
 ![Lighting page](docs/screenshots/lighting.jpg)
 
 *Screenshots use the built-in demo keyboard.*
@@ -10,12 +16,14 @@ A fast, dark configurator for the **AULA S75 Pro** keyboard that runs in your br
 
 ## What you need
 
+The online version only needs the keyboard and Chrome or Edge. To run it yourself you also need Node.js and Git.
+
 - An AULA S75 Pro, connected by USB cable or its 2.4 GHz receiver (Bluetooth is not supported)
 - Chrome or Edge on a computer
 - [Node.js](https://nodejs.org) 22.12 or newer, to build the app
 - [Git](https://git-scm.com), or download the ZIP from the green **Code** button
 
-## Install
+## Run it yourself
 
 ```
 git clone https://github.com/akiibot/aS75pro.git
@@ -84,7 +92,7 @@ For the side and bottom lights, use the keyboard: Fn + Right Shift (effect), Fn 
 
 Ideas, not promises:
 
-- [ ] A hosted version, so there is nothing to build
+- [x] A hosted version, so there is nothing to build
 - [ ] Fix the side and bottom light controls
 - [ ] Multiple named profiles with quick switching
 - [ ] Music and screen-reactive lighting (USB)
