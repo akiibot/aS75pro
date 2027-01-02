@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { SLEEP_OPTIONS, type Settings } from '../lib/protocol/s75pro/settings';
 import { writeSettings } from '../lib/core/settingsWrite';
 import { syncClock, fmtTime } from '../lib/core/clock';
+import { S75PRO } from '../lib/devices/layouts/s75pro';
 import { Board } from './Board';
 import { Slider } from './Lighting';
 import { SentState } from './Safety';
@@ -58,27 +59,54 @@ export function SettingsPage() {
   );
 }
 
+// Keys a browser can see: not Fn (it never reaches the PC) and not the knob.
+const TESTABLE = S75PRO.rows.flat().flatMap((d) => (d.code && !d.silent && !d.round ? [d.code] : []));
+
 export function TesterPage() {
+  const [testing, setTesting] = useState(true);
   const [down, setDown] = useState(new Set<string>());
   const [seen, setSeen] = useState(new Set<string>());
   const [last, setLast] = useState('Press any key');
   useEffect(() => {
+    if (!testing) return;
+    let escaped = -Infinity;
     const handle = (e: KeyboardEvent) => {
       e.preventDefault();
       setLast(`${e.code}  (${e.type === 'keydown' ? 'down' : 'up'})`);
       setDown((d) => { const n = new Set(d); e.type === 'keydown' ? n.add(e.code) : n.delete(e.code); return n; });
       setSeen((s) => new Set(s).add(e.code));
+      // Testing swallows Tab and shortcuts, so there has to be a way out from the keyboard.
+      if (e.type === 'keydown' && e.code === 'Escape' && !e.repeat) {
+        if (e.timeStamp - escaped < 600) setTesting(false);
+        escaped = e.timeStamp;
+      }
     };
     const clear = () => setDown(new Set());
     window.addEventListener('keydown', handle);
     window.addEventListener('keyup', handle);
     window.addEventListener('blur', clear);
-    return () => { window.removeEventListener('keydown', handle); window.removeEventListener('keyup', handle); window.removeEventListener('blur', clear); };
-  }, []);
+    return () => {
+      window.removeEventListener('keydown', handle);
+      window.removeEventListener('keyup', handle);
+      window.removeEventListener('blur', clear);
+      clear();
+    };
+  }, [testing]);
+  const done = TESTABLE.filter((c) => seen.has(c)).length;
   return (
     <>
-      <section class="stage"><Board pressed={down} /></section>
-      <section class="panel"><div class="card"><h3>{last}</h3><p class="muted">{seen.size} different keys detected. Nothing is sent to the keyboard here.</p></div></section>
+      <section class="stage"><Board pressed={down} tested={seen} /></section>
+      <section class="panel">
+        <div class="card">
+          <h3>{testing ? last : 'Testing paused'}</h3>
+          <p class="muted" role="status">{done} of {TESTABLE.length} keys tested. Nothing is sent to the keyboard here.</p>
+          <div class="chips">
+            <button class="chip" onClick={(e) => { e.currentTarget.blur(); setTesting(!testing); }}>{testing ? 'Pause testing' : 'Resume testing'}</button>
+            <button class="chip" disabled={!seen.size} onClick={(e) => { e.currentTarget.blur(); setSeen(new Set()); setLast('Press any key'); }}>Reset</button>
+          </div>
+          <p class="muted">{testing ? 'Tab and shortcuts are captured while testing. Press Esc twice to get them back.' : 'Your keyboard works normally on this page again.'}</p>
+        </div>
+      </section>
     </>
   );
 }
