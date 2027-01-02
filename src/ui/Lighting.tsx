@@ -30,7 +30,7 @@ export function ColorPick(p: { value: string; onInput: (v: string) => void }) {
 // Writes wait until the control has been still for a moment, to spare the keyboard's flash.
 function useSettle(ms = 250) {
   const t = useRef<number | undefined>(undefined);
-  return (fn: () => void) => { clearTimeout(t.current); t.current = window.setTimeout(fn, ms); };
+  return (fn: () => void, wait = ms) => { clearTimeout(t.current); t.current = window.setTimeout(fn, wait); };
 }
 
 // Effect id → on-screen animation.
@@ -43,13 +43,13 @@ export function LightingPage() {
   const l = profile.lighting;
   const settle = useSettle();
 
-  const change = (patch: Partial<L>) => {
+  const change = (patch: Partial<L>, wait = 0) => {
     const next = { ...l, ...patch };
     edit({ lighting: next });
     if (conn) settle(() => write('light', async (t) => {
       if (t.kind === 'usb') await runUsb(t, usbLightingPackets(next));
       else await t.request(dongleLightingFrame(next));
-    }));
+    }), wait);
   };
   const side = (code: number) => write('side', async (t) => {
     if (t.kind === 'usb') await runUsb(t, usbSideLightPackets(code));
@@ -73,13 +73,13 @@ export function LightingPage() {
         </div>
         <div class="card">
           <h3>Colour</h3>
-          <ColorPick value={hexColor(l.color)} onInput={(v) => change({ color: parseColor(v), rainbow: false })} />
+          <ColorPick value={hexColor(l.color)} onInput={(v) => change({ color: parseColor(v), rainbow: false }, SWATCHES.includes(v) ? 0 : 250)} />
           <label class="check"><input type="checkbox" checked={l.rainbow} onChange={(e) => change({ rainbow: e.currentTarget.checked })} />Cycle through colours</label>
         </div>
         <div class="card">
           <h3>Motion</h3>
-          <Slider label="Brightness" value={l.brightness} max={5} onInput={(brightness) => change({ brightness })} />
-          <Slider label="Speed" value={l.speed} max={5} onInput={(speed) => change({ speed })} />
+          <Slider label="Brightness" value={l.brightness} max={5} onInput={(brightness) => change({ brightness }, 250)} />
+          <Slider label="Speed" value={l.speed} max={5} onInput={(speed) => change({ speed }, 250)} />
           <div class="segment">
             {DIRECTIONS.map((d, i) => <button class={i === l.direction ? 'on' : ''} title={d} aria-label={d} onClick={() => change({ direction: i })}>{'←→↑↓'[i]}</button>)}
           </div>

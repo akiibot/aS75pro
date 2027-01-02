@@ -85,6 +85,9 @@ const message = (e: unknown) => (e as Error)?.message ?? String(e);
 type Job = (t: Transport) => Promise<string | void>;
 const pending = new Map<string, Job>();
 let draining = false;
+// When the keyboard last answered over 2.4 GHz. It can't fall asleep within a few seconds of that.
+let awakeAt = 0;
+const AWAKE_MS = 5000;
 
 export function write(key: string, job: Job) {
   if (!state.conn) return say('Connect the keyboard first', 'warn');
@@ -104,10 +107,11 @@ async function drain() {
     try {
       await stopLive();
       // A sleeping keyboard drops writes silently; a battery read makes sure it is awake.
-      if (t.kind === 'dongle') await readBattery(t);
+      if (t.kind === 'dongle' && Date.now() - awakeAt > AWAKE_MS) await readBattery(t);
       const note = await job(t);
       say(note || (t.kind === 'dongle' ? 'Sent over 2.4 GHz' : 'Saved to keyboard'), 'ok');
     } catch (e) {
+      awakeAt = 0;
       say(message(e), 'error');
     }
   }
@@ -117,6 +121,7 @@ async function drain() {
 async function readBattery(t: Transport) {
   const r = await t.request(dongleBatteryFrame(), { quiet: true });
   if (r.length > 3 && r[3] > 0 && r[3] <= 100) set({ battery: r[3] });
+  if (r.length) awakeAt = Date.now();
 }
 
 // ── Connection ──
@@ -156,6 +161,7 @@ export async function grantScreen() {
 
 export async function disconnect() {
   pending.clear();
+  awakeAt = 0;
   await stopLive().catch(() => {});
   await state.conn?.transport.close().catch(() => {});
   set({ conn: null, battery: null });
