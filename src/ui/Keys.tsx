@@ -6,7 +6,8 @@ import { MAX_MACROS, MODES, MACRO_CAPACITY, macroBytes, tidy, type Macro, type S
 import { writeKeymap } from '../lib/core/keymapWrite';
 import { writeMacros } from '../lib/core/macroWrite';
 import { Board } from './Board';
-import { edit, useStore, write } from './store';
+import { SentState, useUndo } from './Safety';
+import { edit, markSent, useStore, write } from './store';
 
 const KINDS: [KeyAction['t'], string][] = [['default', 'Default'], ['key', 'Key'], ['media', 'Media'], ['mouse', 'Mouse'], ['macro', 'Macro'], ['disabled', 'Disabled']];
 
@@ -32,7 +33,16 @@ export function KeysPage() {
   const apply = () => {
     const name = layer === 'base' ? 'Base' : 'Fn';
     if (!confirm(`This replaces the whole ${name} layer on the keyboard with what you see here. Keys you haven't changed here go back to default. Continue?`)) return;
-    write('keys', (t) => writeKeymap(t, layer, map));
+    write(`keys-${layer}`, async (t) => {
+      await writeKeymap(t, layer, map);
+      markSent(layer, map);
+    });
+  };
+  const [offerUndo, undoBar] = useUndo([layer, map]);
+  const reset = () => {
+    const before = map;
+    edit({ [layer]: {} });
+    offerUndo('Layer reset to default', [layer, {}], () => edit({ [layer]: before }));
   };
 
   return (
@@ -44,8 +54,8 @@ export function KeysPage() {
         <Board selected={new Set(sel === null ? [] : [sel])} label={(i) => actionLabel(map[i]) || undefined}
           onKey={(i) => i !== FN_INDEX && setSel(i)} />
       </section>
-      <section class="panel">
-        <div class="card wide">
+      <section class="panel split">
+        <div class="card">
           <h3>{sel === null ? 'Pick a key on the board' : `${name?.label || 'Space'} sends`}</h3>
           {sel !== null && <>
             <div class="chips">{KINDS.map(([t, n]) => <button class={action.t === t ? 'chip on' : 'chip'} onClick={() => start(t)}>{n}</button>)}</div>
@@ -70,7 +80,9 @@ export function KeysPage() {
         <div class="card">
           <h3>Apply</h3>
           <button class="primary" disabled={!conn} onClick={apply}>Apply {layer === 'base' ? 'Base' : 'Fn'} layer</button>
-          <button onClick={() => edit({ [layer]: {} })}>Reset layer here</button>
+          <SentState section={layer} value={map} />
+          <button disabled={!Object.keys(map).length} onClick={reset}>Reset layer here</button>
+          {undoBar}
           <p class="muted">The keyboard can't report its current keys, so this page starts from defaults.{conn?.transport.kind === 'dongle' && ' Remapping over 2.4 GHz is experimental: test the key, and use USB if nothing changed.'}</p>
         </div>
       </section>
@@ -108,14 +120,25 @@ export function MacrosPage() {
   useRecorder(rec !== null, (s) => setRec((r) => (r ? [...r, s] : r)));
 
   const update = (patch: Partial<Macro>) => edit({ macros: macros.map((x, i) => (i === at ? { ...x, ...patch } : x)) });
+  const [offerUndo, undoBar] = useUndo(macros);
+  // A change to the macros that can be taken back.
+  const destroy = (label: string, next: Macro[]) => {
+    const before = macros;
+    edit({ macros: next });
+    offerUndo(label, next, () => edit({ macros: before }));
+  };
+  const replaceSteps = (label: string, steps: Step[]) => destroy(label, macros.map((x, i) => (i === at ? { ...x, steps } : x)));
   const add = () => { edit({ macros: [...macros, { name: `Macro ${macros.length + 1}`, steps: [] }] }); setAt(macros.length); };
   const remove = () => {
     if (!confirm(`Delete "${m!.name}"? Keys bound to later macros will point to the next one.`)) return;
-    edit({ macros: macros.filter((_, i) => i !== at) }); setAt(0);
+    destroy('Macro deleted', macros.filter((_, i) => i !== at)); setAt(0);
   };
   const apply = () => {
     if (!confirm('This replaces every macro on the keyboard with the list here. Continue?')) return;
-    write('macros', (t) => writeMacros(t, macros));
+    write('macros', async (t) => {
+      await writeMacros(t, macros);
+      markSent('macros', macros);
+    });
   };
 
   return (
@@ -126,19 +149,21 @@ export function MacrosPage() {
         <button onClick={add} disabled={macros.length >= MAX_MACROS}>+ New macro</button>
         <p class="muted">{macroBytes(macros)} of {MACRO_CAPACITY} bytes used</p>
         <button class="primary" disabled={!conn || macroBytes(macros) > MACRO_CAPACITY} onClick={apply}>Write all to keyboard</button>
+        <SentState section="macros" value={macros} />
       </div>
       <div class="card wide">
         {!m ? <p class="muted">Create a macro, record it, then bind it to a key on the Keys page.</p> : <>
           <input value={m.name} onInput={(e) => update({ name: e.currentTarget.value })} />
           <div class="chips">
-            <button class={rec ? 'chip rec' : 'chip'} onClick={(e) => { e.currentTarget.blur(); if (rec) { update({ steps: tidy(rec) }); setRec(null); } else setRec([]); }}>{rec ? '■ Stop recording' : '● Record'}</button>
-            <button class="chip" onClick={() => update({ steps: [] })}>Clear</button>
+            <button class={rec ? 'chip rec' : 'chip'} onClick={(e) => { e.currentTarget.blur(); if (rec) { if (m.steps.length) replaceSteps('Recording replaced the old steps', tidy(rec)); else update({ steps: tidy(rec) }); setRec(null); } else setRec([]); }}>{rec ? '■ Stop recording' : '● Record'}</button>
+            <button class="chip" disabled={!m.steps.length} onClick={() => replaceSteps('Steps cleared', [])}>Clear</button>
             <button class="chip" onClick={remove}>Delete macro</button>
           </div>
           <div class="steps">{(rec ?? m.steps).map((s, i) => (
-            <button class="step" title="Remove step" onClick={() => !rec && update({ steps: m.steps.filter((_, j) => j !== i) })}>{stepText(s)}</button>
+            <button class="step" title="Remove step" onClick={() => !rec && replaceSteps('Step removed', m.steps.filter((_, j) => j !== i))}>{stepText(s)}</button>
           ))}</div>
         </>}
+        {undoBar}
       </div>
     </section>
   );

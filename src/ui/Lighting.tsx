@@ -5,7 +5,8 @@ import { donglePerKeyFrames, usbPerKeyPackets, type KeyColors } from '../lib/pro
 import { readKeyColors } from '../lib/core/readColors';
 import { S75PRO } from '../lib/devices/layouts/s75pro';
 import { Board, type Fx } from './Board';
-import { edit, useStore, write } from './store';
+import { SentState, useUndo } from './Safety';
+import { edit, markSent, useStore, write } from './store';
 
 export function Slider(p: { label: string; value: number; min?: number; max: number; onInput: (v: number) => void }) {
   return (
@@ -111,13 +112,20 @@ export function PerKeyPage() {
     else next[idx] = parseColor(brush);
     put(next);
   };
-  const fill = (c?: string) => put(c ? Object.fromEntries(S75PRO.rows.flat().filter((d) => d.idx !== undefined).map((d) => [d.idx!, parseColor(c)])) : {});
+  const [offerUndo, undoBar] = useUndo(colors);
+  const fill = (c?: string) => {
+    const before = latest.current;
+    const next: KeyColors = c ? Object.fromEntries(S75PRO.rows.flat().filter((d) => d.idx !== undefined).map((d) => [d.idx!, parseColor(c)])) : {};
+    put(next);
+    offerUndo(c ? 'Filled all keys' : 'Cleared all keys', next, () => put(before));
+  };
 
   const apply = () => {
     const { colors: c, perKeyBrightness: b } = profile;
     write('perkey', async (t) => {
       if (t.kind === 'usb') await runUsb(t, usbPerKeyPackets(c, b));
       else for (const f of donglePerKeyFrames(c, b)) await t.request(f);
+      markSent('perkey', [c, b]);
     });
   };
   const readBack = () => write('read', async (t) => {
@@ -139,11 +147,13 @@ export function PerKeyPage() {
             <button class="chip" onClick={() => fill()}>Clear</button>
           </div>
           <p class="muted">Click or drag across keys to paint.</p>
+          {undoBar}
         </div>
         <div class="card">
           <h3>Apply</h3>
           <Slider label="Brightness" value={profile.perKeyBrightness} max={5} onInput={(perKeyBrightness) => edit({ perKeyBrightness })} />
           <button class="primary" disabled={!conn} onClick={apply}>Apply to keyboard</button>
+          <SentState section="perkey" value={[colors, profile.perKeyBrightness]} />
           <button disabled={!conn || conn.transport.kind !== 'usb'} onClick={readBack}>Load from keyboard (USB)</button>
         </div>
       </section>

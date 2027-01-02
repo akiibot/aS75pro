@@ -4,7 +4,8 @@ import { writeSettings } from '../lib/core/settingsWrite';
 import { syncClock, fmtTime } from '../lib/core/clock';
 import { Board } from './Board';
 import { Slider } from './Lighting';
-import { edit, parseProfile, useStore, write } from './store';
+import { SentState } from './Safety';
+import { edit, markSent, parseProfile, useStore, write } from './store';
 
 const FLAGS = [['winLock', 'Lock the Windows key'], ['altF4', 'Block Alt + F4'], ['altTab', 'Block Alt + Tab'], ['fnToggle', 'Fn stays on until pressed again']] as const;
 
@@ -12,9 +13,13 @@ export function SettingsPage() {
   const { profile, conn } = useStore();
   const s = profile.settings;
   const change = (patch: Partial<Settings>) => edit({ settings: { ...s, ...patch } });
-  const apply = () => write('settings', async (t) => {
-    if (!(await writeSettings(t, s))) return 'Sent, but the keyboard did not confirm';
-  });
+  const apply = () => {
+    if (!confirm(`The keyboard can't report its current settings, so this replaces all of them with what is shown here, including "Sleep after: ${SLEEP_OPTIONS[s.sleep]}" and key response level ${s.response}. Continue?`)) return;
+    write('settings', async (t) => {
+      if (!(await writeSettings(t, s))) return 'Sent, but the keyboard did not confirm';
+      markSent('settings', s);
+    });
+  };
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }));
@@ -31,12 +36,14 @@ export function SettingsPage() {
     <section class="panel tall">
       <div class="card">
         <h3>Behaviour</h3>
+        <p class="muted">These are not read from the keyboard. Check each one before applying.</p>
         {FLAGS.map(([k, n]) => <label class="check"><input type="checkbox" checked={s[k]} onChange={(e) => change({ [k]: e.currentTarget.checked })} />{n}</label>)}
         <label class="field"><span>Sleep after</span>
           <select value={s.sleep} onChange={(e) => change({ sleep: +e.currentTarget.value })}>{SLEEP_OPTIONS.map((o, i) => <option value={i}>{o}</option>)}</select>
         </label>
         <Slider label="Key response level" value={s.response} min={1} max={5} onInput={(response) => change({ response })} />
         <button class="primary" disabled={!conn} onClick={apply}>Apply settings</button>
+        <SentState section="settings" value={s} />
       </div>
       <div class="card">
         <h3>Clock</h3>

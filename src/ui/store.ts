@@ -43,14 +43,21 @@ function load(): Profile {
   try { return parseProfile(JSON.parse(localStorage.getItem(KEY) ?? '{}')); } catch { return parseProfile({}); }
 }
 
+// What was last sent from this browser, per section, to show which changes are still only here.
+const SENT = 's75studio.sent';
+function loadSent(): Record<string, string> {
+  try { return JSON.parse(localStorage.getItem(SENT) ?? '{}') ?? {}; } catch { return {}; }
+}
+
 export interface State {
+  sent: Record<string, string>;
   conn: Connected | null;
   battery: number | null;
   status: { text: string; tone: 'idle' | 'busy' | 'ok' | 'warn' | 'error' };
   profile: Profile;
 }
 
-let state: State = { conn: null, battery: null, status: { text: 'Not connected', tone: 'idle' }, profile: load() };
+let state: State = { conn: null, battery: null, status: { text: 'Not connected', tone: 'idle' }, profile: load(), sent: loadSent() };
 const subs = new Set<() => void>();
 
 export function set(patch: Partial<State>) {
@@ -74,6 +81,13 @@ export function edit(patch: Partial<Profile>) {
   const profile = { ...state.profile, ...patch };
   try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch {}
   set({ profile });
+}
+
+/** Call after a write succeeds. Demo writes are remembered only until disconnect. */
+export function markSent(section: string, value: unknown) {
+  const sent = { ...state.sent, [section]: JSON.stringify(value) };
+  if (!state.conn?.transport.mock) try { localStorage.setItem(SENT, JSON.stringify(sent)); } catch {}
+  set({ sent });
 }
 
 const say = (text: string, tone: State['status']['tone']) => set({ status: { text, tone } });
@@ -164,7 +178,7 @@ export async function disconnect() {
   awakeAt = 0;
   await stopLive().catch(() => {});
   await state.conn?.transport.close().catch(() => {});
-  set({ conn: null, battery: null });
+  set({ conn: null, battery: null, sent: loadSent() });
   say('Not connected', 'idle');
 }
 
